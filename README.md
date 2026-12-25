@@ -93,7 +93,7 @@ Start the background web service:
 journey
 ```
 
-Navigate to `http://localhost:6161`. Journey automatically creates a starter roadmap file at `~/.journey/data/roadmap.json` on initial launch if one does not exist.
+After the server reports readiness, navigate to `http://127.0.0.1:6161`. The launchers bind only to IPv4 loopback, do not open a browser automatically, and do not initialize or change roadmap files. The MCP server initializes its selected user directory on first use.
 
 ---
 
@@ -287,9 +287,13 @@ In this source revision, journey-mcp creates and uses only the selected user dat
 
 Each JSON replacement is staged and atomic on supported local filesystems. Malformed existing roadmap/history JSON is not replaced with defaults. Incoming requests are processed sequentially within one stdio MCP process. **This is not cross-process or web/MCP transaction isolation:** use a single writer and keep backups until shared storage reconciliation is implemented. Roadmap and progress history are two distinct files, not one transaction; a history write failure after a roadmap commit is explicitly reported as a partial result. First-run exclusive publication requires a local filesystem supporting hard links.
 
-The current web source references roadmap API routes that are not present in this revision. Treat portal synchronization as unfinished; do not expose it or import private historical records until the actual server API and authorization are implemented and tested.
+The current web source references roadmap API routes that are not present in this revision. Treat portal synchronization as unfinished. IPv4 loopback reduces default LAN exposure; it is not authentication or protection from other local users, browser-based attacks, or forwarding. Do not expose the portal or import private historical records until the actual server API and authorization are implemented and tested.
 
 Run the offline synthetic MCP regression tests with: node --test tests/mcp-persistence.test.cjs — no user files or AI provider credentials required.
+
+Run launcher regressions with `node --test tests/portal-launch.test.cjs` (an isolated synthetic Next CLI fixture, no actual application, provider, or user records).
+
+The `journey`, `journey dev`, legacy `start-roadmap`, and npm start/dev defaults specify loopback explicitly. `PORT` must be a valid integer port; the installed Next dependency is required instead of auto-downloading through npx.
 
 ## MCP Tools Reference
 

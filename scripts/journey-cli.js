@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
+const { HOST, parsePort, nextArgs, portalEnv } = require('./portal-launch.js');
 
 const projectRoot = path.join(__dirname, '..');
 const JOURNEY_HOME = path.join(os.homedir(), '.journey');
@@ -24,7 +25,7 @@ Commands:
   help      Show this message
 
 Environment:
-  PORT      Port to run on (default: 6161)
+  PORT      Loopback port (start: 6161, dev: 3000)
 `;
 
 async function isPortAvailable(port) {
@@ -32,10 +33,9 @@ async function isPortAvailable(port) {
     const server = net.createServer();
     server.once('error', () => resolve(false));
     server.once('listening', () => {
-      server.close();
-      resolve(true);
+      server.close(() => resolve(true));
     });
-    server.listen(port, '0.0.0.0');
+    server.listen(port, HOST);
   });
 }
 
@@ -137,12 +137,14 @@ async function run() {
     process.exit(0);
   } else if (cmd === 'dev') {
     console.log(`\x1b[36mJourney Dev Mode\x1b[0m`);
-    const dev = spawn('npx', ['next', 'dev', '-p', '3000'], {
+    const port = parsePort(process.env.PORT ?? '3000');
+    const dev = spawn(process.execPath, nextArgs('dev', port), {
       cwd: projectRoot, 
       stdio: 'inherit',
-      env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' }
+      env: portalEnv()
     });
     dev.on('error', (err) => { console.error(err); process.exit(1); });
+    dev.on('close', code => { process.exitCode = code ?? 1; });
     return;
   }
 
@@ -154,7 +156,7 @@ async function run() {
     process.exit(0);
   }
 
-  let port = parseInt(process.env.PORT || '6161', 10);
+  let port = parsePort(process.env.PORT ?? '6161');
   if (!(await isPortAvailable(port))) {
     if (process.env.PORT) {
         console.error(`\x1b[31mError: Port ${port} is already in use.\x1b[0m`);
@@ -162,9 +164,11 @@ async function run() {
     }
     // Auto-find next port
     port = port + 1;
-    while (!(await isPortAvailable(port))) { port++; }
+    while (port <= 65535 && !(await isPortAvailable(port))) { port++; }
+    if (port > 65535) throw new Error('No available loopback port.');
   }
 
+  const args = nextArgs('start', port);
   console.log(`\x1b[36mJourney Portal\x1b[0m`);
   
   if (!fs.existsSync(path.join(projectRoot, '.next'))) {
@@ -176,36 +180,33 @@ async function run() {
     }
   }
 
-  console.log(`Starting Journey on http://localhost:${port} in background...`);
+  console.log(`Starting Journey on http://${HOST}:${port} in background...`);
 
   const out = fs.openSync(LOG_FILE, 'a');
   const err = fs.openSync(LOG_FILE, 'a');
 
-  const child = spawn('npx', ['next', 'start', '-p', port.toString()], {
+  const child = spawn(process.execPath, args, {
     cwd: projectRoot,
     detached: true,
     stdio: ['ignore', out, err],
-    env: { 
-      ...process.env, 
-      NEXT_TELEMETRY_DISABLED: '1',
-      JOURNEY_DATA_PATH: path.join(JOURNEY_HOME, 'data')
-    }
+    env: portalEnv()
   });
 
-  child.unref();
-  fs.writeFileSync(PID_FILE, child.pid.toString());
-
-  console.log(`\x1b[32mJourney launched. (PID: ${child.pid})\x1b[0m`);
-  console.log(`Logs: ${LOG_FILE}`);
-
-  // Small delay to ensure it starts before opening browser
-  setTimeout(() => {
-    const url = `http://localhost:${port}`;
-    console.log(`Opening ${url}...`);
-    const openCmd = os.platform() === 'win32' ? 'start' : os.platform() === 'darwin' ? 'open' : 'xdg-open';
-    spawn(openCmd, [url], { shell: os.platform() === 'win32' });
-    process.exit(0);
-  }, 2000);
+  child.once('error', err => {
+    console.error('Failed to launch Journey:', err.message);
+    process.exitCode = 1;
+  });
+  child.once('spawn', () => {
+    child.unref();
+    fs.writeFileSync(PID_FILE, child.pid.toString());
+    console.log(`Journey launch requested (PID: ${child.pid}). Check logs for readiness.`);
+    console.log(`Open http://${HOST}:${port} after startup. Logs: ${LOG_FILE}`);
+  });
+  fs.closeSync(out);
+  fs.closeSync(err);
 }
 
-run();
+run().catch(err => {
+  console.error(err.message);
+  process.exitCode = 1;
+});
