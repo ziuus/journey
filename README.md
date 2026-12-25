@@ -295,6 +295,10 @@ Run launcher regressions with `node --test tests/portal-launch.test.cjs` (an iso
 
 The `journey`, `journey dev`, legacy `start-roadmap`, and npm start/dev defaults specify loopback explicitly. `PORT` must be a valid integer port; the installed Next dependency is required instead of auto-downloading through npx.
 
+### Background portal lifecycle
+
+The launcher manages only the child it started, through a private control file and an authenticated IPv4 loopback control connection. Status confirms the supervisor, not readiness of Next. Stop confirms the owned child has exited; it does not send signals based on saved PIDs or kill arbitrary process groups. If upgrade leaves a legacy `~/.journey/journey.pid`, or a crash leaves `~/.journey/portal-control.json`, launch/stop/status refuse unverified state. Verify and stop any old portal manually before removing that stale file. The control file is not a web authentication mechanism, and same-account processes can access local state.
+
 ## MCP Tools Reference
 
 When connected, AI agents automatically discover and execute these 3 tools:
