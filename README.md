@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  Journey is a local-first goal tracking and mastery engine with a Next.js web portal and a built-in MCP server. It manages skill trees, mastery roadmaps, and daily task priorities through a single JSON file (<code>~/.journey/data/roadmap.json</code>) accessible by both humans and AI agents in real time.
+  Journey is a local-first goal tracking and mastery engine with a Next.js web portal and a built-in MCP server. The MCP server persists skill-tree and goal updates in a local JSON file (<code>~/.journey/data/roadmap.json</code>). The portal and MCP are intended to share this data; that interoperability is not yet verified in the current source.
 </p>
 
 > Building this in the open — if it saves you time, a star helps others find it.
@@ -280,6 +280,16 @@ If you prefer not to install globally, you can use `npx` in any MCP config:
 ```
 
 ---
+
+## Local MCP persistence
+
+In this source revision, journey-mcp creates and uses only the selected user data directory (default ~/.journey/data; set JOURNEY_DATA_PATH to choose a different directory outside the installed package). A first read or valid update bootstraps a missing user roadmap from the bundled starter using exclusive publication; the package starter is never modified. Both roadmap.json and progress_history.json live in that same user directory.
+
+Each JSON replacement is staged and atomic on supported local filesystems. Malformed existing roadmap/history JSON is not replaced with defaults. Incoming requests are processed sequentially within one stdio MCP process. **This is not cross-process or web/MCP transaction isolation:** use a single writer and keep backups until shared storage reconciliation is implemented. Roadmap and progress history are two distinct files, not one transaction; a history write failure after a roadmap commit is explicitly reported as a partial result. First-run exclusive publication requires a local filesystem supporting hard links.
+
+The current web source references roadmap API routes that are not present in this revision. Treat portal synchronization as unfinished; do not expose it or import private historical records until the actual server API and authorization are implemented and tested.
+
+Run the offline synthetic MCP regression tests with: node --test tests/mcp-persistence.test.cjs — no user files or AI provider credentials required.
 
 ## MCP Tools Reference
 
