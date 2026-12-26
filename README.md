@@ -293,7 +293,7 @@ Run the offline synthetic MCP regression tests with: node --test tests/mcp-persi
 
 Run launcher regressions with `node --test tests/portal-launch.test.cjs` (an isolated synthetic Next CLI fixture, no actual application, provider, or user records).
 
-The `journey`, `journey dev`, legacy `start-roadmap`, and npm start/dev defaults specify loopback explicitly. `PORT` must be a valid integer port; the installed Next dependency is required instead of auto-downloading through npx.
+The `journey`, `journey dev`, legacy `start-roadmap`, and npm start/dev defaults specify loopback explicitly. `PORT` must be a valid integer port; the installed Next dependency is required instead of auto-downloading through npx. A `.next/` directory left by development or an interrupted build is not a production build. `journey start` rebuilds when the `.next/BUILD_ID` marker is missing or empty; the legacy foreground `start-roadmap` instead asks you to run `npm run build`. A launch request is not a readiness confirmation, and this check does not repair other corrupt build artifacts.
 
 ### Background portal lifecycle
 

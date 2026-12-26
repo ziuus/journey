@@ -20,6 +20,7 @@ function fixture(t) {
   fs.mkdirSync(home);
   fs.mkdirSync(path.join(pkg, 'scripts'), { recursive: true });
   fs.mkdirSync(path.join(pkg, '.next'));
+  fs.writeFileSync(path.join(pkg, '.next', 'BUILD_ID'), 'synthetic-build');
   fs.mkdirSync(path.join(pkg, 'data'));
   fs.writeFileSync(path.join(pkg, 'data', 'roadmap.json'), '{"synthetic":"starter"}');
   fs.mkdirSync(path.join(pkg, 'node_modules', 'next', 'dist', 'bin'), { recursive: true });
@@ -224,4 +225,47 @@ test('stale and malformed control files fail closed and are preserved', async t 
     }
   }
   assert.equal(fs.existsSync(f.capture), false);
+});
+
+
+test('foreground rejects absent, empty and nonfile production markers without invoking Next', async t => {
+  const f = fixture(t);
+  const marker = path.join(f.pkg, '.next', 'BUILD_ID');
+  fs.unlinkSync(marker);
+  for (const mode of ['absent', 'empty', 'directory']) {
+    if (mode === 'empty') fs.writeFileSync(marker, '');
+    if (mode === 'directory') { fs.unlinkSync(marker); fs.mkdirSync(marker); }
+    const result = await launch(f, 'start-roadmap.js', [], { PORT: '6260' });
+    assert.notEqual(result.code, 0);
+    assert.match(result.output, /No build found/);
+    assert.equal(fs.existsSync(f.capture), false);
+  }
+  noWrites(f);
+});
+
+test('background rebuilds interrupted output before spawning Next', async t => {
+  const f = fixture(t);
+  const marker = path.join(f.pkg, '.next', 'BUILD_ID');
+  fs.unlinkSync(marker);
+  fs.writeFileSync(path.join(f.pkg, 'package.json'), JSON.stringify({ scripts: { build: 'node build-fixture.cjs' } }));
+  fs.writeFileSync(path.join(f.pkg, 'build-fixture.cjs'), "require('node:fs').writeFileSync('.next/BUILD_ID', 'new-synthetic-build');");
+  const result = await launch(f, 'journey-cli.js', ['start'], { PORT: '6261' });
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /Initial build required/);
+  assert.match(result.output, /launch requested/);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'new-synthetic-build');
+  assert.equal((await capture(f)).args[0], 'start');
+  noWrites(f);
+});
+
+test('background refuses nominally successful build that produced no marker', async t => {
+  const f = fixture(t);
+  fs.unlinkSync(path.join(f.pkg, '.next', 'BUILD_ID'));
+  fs.writeFileSync(path.join(f.pkg, 'package.json'), JSON.stringify({ scripts: { build: 'node -e "process.exit(0)"' } }));
+  const result = await launch(f, 'journey-cli.js', ['start'], { PORT: '6262' });
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /Build did not produce \.next\/BUILD_ID/);
+  assert.doesNotMatch(result.output, /launch requested/);
+  assert.equal(fs.existsSync(f.capture), false);
+  noWrites(f);
 });

@@ -1,3 +1,4 @@
+const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 
@@ -17,6 +18,12 @@ function nextArgs(mode, port) {
   return [require.resolve('next/dist/bin/next'), mode, '-H', HOST, '-p', String(port)];
 }
 
+function hasProductionBuild(projectRoot) {
+  // A failed build or development session may leave .next/ without this marker.
+  const marker = fs.lstatSync(path.join(projectRoot, '.next', 'BUILD_ID'), { throwIfNoEntry: false });
+  return Boolean(marker?.isFile() && marker.size > 0);
+}
+
 function portalEnv() {
   return {
     ...process.env,
@@ -25,4 +32,4 @@ function portalEnv() {
   };
 }
 
-module.exports = { HOST, parsePort, nextArgs, portalEnv };
+module.exports = { HOST, parsePort, nextArgs, hasProductionBuild, portalEnv };
