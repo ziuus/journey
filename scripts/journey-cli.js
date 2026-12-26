@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
-const { HOST, parsePort, nextArgs, portalEnv } = require('./portal-launch.js');
+const { HOST, parsePort, nextArgs, hasProductionBuild, portalEnv } = require('./portal-launch.js');
 const { readControl, exchange } = require('./portal-control.js');
 
 const projectRoot = path.join(__dirname, '..');
@@ -84,7 +84,7 @@ async function run() {
     process.exit(0);
   } else if (cmd === 'build') {
     console.log(`Building Journey...`);
-    execSync('npm run build', { cwd: projectRoot, stdio: 'inherit' });
+    execSync('npm run build', { cwd: projectRoot, stdio: 'inherit', env: portalEnv() });
     process.exit(0);
   } else if (cmd === 'dev') {
     console.log(`\x1b[36mJourney Dev Mode\x1b[0m`);
@@ -121,12 +121,15 @@ async function run() {
   nextArgs('start', port);
   console.log(`\x1b[36mJourney Portal\x1b[0m`);
   
-  if (!fs.existsSync(path.join(projectRoot, '.next'))) {
+  if (!hasProductionBuild(projectRoot)) {
     console.log(`Initial build required...`);
     try {
-      execSync('npm run build', { cwd: projectRoot, stdio: 'inherit' });
+      execSync('npm run build', { cwd: projectRoot, stdio: 'inherit', env: portalEnv() });
     } catch (err) {
       process.exit(1);
+    }
+    if (!hasProductionBuild(projectRoot)) {
+      throw new Error('Build did not produce .next/BUILD_ID. No portal was launched.');
     }
   }
 

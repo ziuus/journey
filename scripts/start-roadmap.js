@@ -2,13 +2,12 @@
 
 const { spawn } = require('node:child_process');
 const path = require('node:path');
-const fs = require('node:fs');
-const { HOST, parsePort, nextArgs, portalEnv } = require('./portal-launch.js');
+const { HOST, parsePort, nextArgs, hasProductionBuild, portalEnv } = require('./portal-launch.js');
 
 try {
   const projectRoot = path.join(__dirname, '..');
   const port = parsePort(process.env.PORT ?? '6161');
-  if (!fs.existsSync(path.join(projectRoot, '.next'))) {
+  if (!hasProductionBuild(projectRoot)) {
     throw new Error('No build found. Run npm run build first.');
   }
   // The launcher must not initialize, modify or copy user data.
