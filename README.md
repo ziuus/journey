@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  Journey is a local-first goal tracking and mastery engine with a Next.js web portal and a built-in MCP server. The MCP server persists skill-tree and goal updates in a local JSON file (<code>~/.journey/data/roadmap.json</code>). The portal and MCP are intended to share this data; that interoperability is not yet verified in the current source.
+  Journey is a local-first goal tracking and mastery engine with a Next.js web portal and a built-in MCP server. The MCP server persists skill-tree and goal updates in a local JSON file (<code>~/.journey/data/roadmap.json</code>). The local web portal provides setup guidance only. It does not display or edit the roadmap in this build.
 </p>
 
 > Building this in the open — if it saves you time, a star helps others find it.
@@ -23,49 +23,20 @@
 
 ---
 
-<p align="center">
-  <img src="public/preview-home.png" alt="Journey Home Portal Overview" width="880" style="border-radius: 12px;" />
-</p>
+<details>
+<summary>Experimental roadmap UI screenshots (not available in this build)</summary>
 
-<br/>
+![Experimental home portal](public/preview-home.png)
 
-<p align="center">
-  <img src="public/preview-tree.png" alt="Journey Goal Tree Graph View" width="880" style="border-radius: 12px;" />
-</p>
+![Experimental goal tree](public/preview-tree.png)
 
----
+</details>
 
-## System Architecture
+## Current capabilities
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                   Journey Web Portal                    │
-│                (http://localhost:6161)                  │
-│   • Home Overview          • Execution Dashboard        │
-│   • Goal Tree Graph        • 24 Preset Themes           │
-└────────────────────────────┬────────────────────────────┘
-                             │ reads & writes
-┌────────────────────────────▼────────────────────────────┐
-│            ~/.journey/data/roadmap.json                 │
-│        (User's Local Goal & Mastery Data)               │
-└────────────────────────────▲────────────────────────────┘
-                             │ MCP / Stdin-Stdout
-┌────────────────────────────┴────────────────────────────┐
-│             AI Assistants & MCP Clients                 │
-│ (Claude Code, OpenCode, Hermes, Cursor, Windsurf, etc.) │
-└─────────────────────────────────────────────────────────┘
-```
-
----
-
-## Core Capabilities
-
-- **Local-First & Private**: Personal data remains stored locally at `~/.journey/data/roadmap.json`. Requires no external databases, account creation, or cloud services.
-- **Model Context Protocol (MCP)**: Native `journey-mcp` executable exposing JSON-RPC 2.0 tools (`get_roadmap`, `add_goal`, `update_item_status`) for seamless AI integration.
-- **24 Theme Color Combos**: Includes 24 harmonized color theme presets (*Dracula, Nord, Gruvbox, Tokyo Night, Monokai, Rosé Pine, Synthwave, Catppuccin, Cyberpunk, and Clean Light/Dark*) with automatic YIQ text contrast adjustment.
-- **Algorithmic Execution Engine**: Evaluates task priority, career ROI, and dependencies to synthesize daily focus items and surface blocked goals on the Dashboard.
-- **Interactive Goal Graph**: Visual node tree interface allowing direct inline node creation, deletion, status updates, and track filtering.
-- **Density Scaling**: Toggle between *Comfortable* and *Compact* layout densities for different display sizes.
+- **Local goal and progress updates:** the `journey-mcp` stdio server exposes `get_roadmap`, `add_goal`, and `update_item_status` and stores roadmap and progress history in the selected local data directory.
+- **Local setup page:** `journey` serves MCP configuration guidance on IPv4 loopback. The page does not read or modify roadmap files and requires no cloud account for this workflow.
+- **Experimental views, not active features:** the dashboard, goal tree, settings page, and browser editor are not served in this revision. There is no web/MCP synchronization.
 
 ---
 
@@ -97,14 +68,12 @@ After the server reports readiness, navigate to `http://127.0.0.1:6161`. The lau
 
 ---
 
-## Interface Guide
+## Available interfaces
 
-| View | Path | Primary Purpose |
-|---|---|---|
-| **Overview** | `/` | Track-by-track accordion hierarchy, global progress statistics, search filtering. |
-| **Dashboard** | `/dashboard` | Algorithmic focus recommendation engine, high-ROI target lists, dependency warning panels. |
-| **Goal Tree** | `/tree` | Full-screen interactive DAG node graph view with live node editing tools. |
-| **Settings** | `/settings` | Theme selector (24 presets), custom accent override, density mode, default landing view preferences. |
+| Interface | Use |
+| --- | --- |
+| Setup page (`/`, optional) | Read local client configuration instructions. |
+| `journey-mcp` (stdio) | Connect from an MCP client to view and update local goals. |
 
 ---
 
@@ -287,7 +256,7 @@ In this source revision, journey-mcp creates and uses only the selected user dat
 
 Each JSON replacement is staged and atomic on supported local filesystems. Malformed existing roadmap/history JSON is not replaced with defaults. Incoming requests are processed sequentially within one stdio MCP process. **This is not cross-process or web/MCP transaction isolation:** use a single writer and keep backups until shared storage reconciliation is implemented. Roadmap and progress history are two distinct files, not one transaction; a history write failure after a roadmap commit is explicitly reported as a partial result. First-run exclusive publication requires a local filesystem supporting hard links.
 
-The current web source references roadmap API routes that are not present in this revision. Treat portal synchronization as unfinished. IPv4 loopback reduces default LAN exposure; it is not authentication or protection from other local users, browser-based attacks, or forwarding. Do not expose the portal or import private historical records until the actual server API and authorization are implemented and tested.
+The experimental editor source references roadmap API routes that are not present in this revision and is not mounted in the setup page. IPv4 loopback is not web authentication. Do not expose the portal or expect it to display the selected local data directory.
 
 Run the offline synthetic MCP regression tests with: node --test tests/mcp-persistence.test.cjs — no user files or AI provider credentials required.
 
@@ -305,13 +274,15 @@ When connected, AI agents automatically discover and execute these 3 tools:
 
 | Tool | Input Parameters | Description |
 |---|---|---|
-| `get_roadmap` | *None* | Reads the user's complete roadmap and goal tree from `~/.journey/data/roadmap.json`. |
+| `get_roadmap` | *None* | Reads the roadmap from the selected local data directory. |
 | `add_goal` | `layerId`, `title`, `goal` | Inserts a new goal into a specified roadmap layer. |
 | `update_item_status` | `type`, `itemId`, `status` | Updates target item status (`pending` or `done`). |
 
 ---
 
 ## Journey Roadmap Skill (Hermes Agent)
+
+The skill also documents experimental browser views and routes. Use the three stdio MCP tools for the supported local workflow; the browser editor and PATCH endpoint are not available here.
 
 For users of **Hermes Agent**, a comprehensive skill is available that provides full workflow guidance for maintaining and auditing your roadmap:
 
@@ -382,7 +353,7 @@ For agents without native MCP support (e.g. Gemini CLI, ChatGPT Web, custom scri
 ```
 journey/
 ├── src/                    # Next.js 16 Web Portal Application
-│   ├── app/                # Application routes (/ , /dashboard, /tree, /settings)
+│   ├── app/                # Local MCP setup page (/) and shared layout
 │   ├── components/         # Navigation bar, Footer, and SVG Logo components
 │   ├── config/             # Theme metadata & default system configurations
 │   ├── context/            # Global preference & theme context provider

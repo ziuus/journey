@@ -12,7 +12,7 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: "Journey",
-  description: "A goal-tracking engine for AI engineering, systems, Web3, and career growth.",
+  description: "A local goal tracker for MCP clients.",
 };
 
 export default function RootLayout({

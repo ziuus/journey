@@ -1,0 +1,50 @@
+.container {
+  width: min(100%, 50rem);
+  margin: 0 auto;
+  padding: clamp(2rem, 7vw, 4.5rem) clamp(1rem, 5vw, 2rem) 4rem;
+}
+
+.intro h1 {
+  font-size: clamp(1.9rem, 6vw, 3rem);
+  line-height: 1.15;
+  letter-spacing: -.035em;
+}
+
+.intro p,
+.setup p,
+.tools {
+  margin-top: .875rem;
+}
+
+.notice {
+  border-inline-start: 3px solid var(--accent);
+  padding: .625rem .875rem;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+
+.setup {
+  margin-top: 2rem;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  scroll-margin-top: 6rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+}
+
+.example {
+  margin-top: .875rem;
+  padding: .75rem 1rem;
+  overflow-x: auto;
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+}
+
+.container code {
+  font-family: var(--font-mono);
+  font-size: .92em;
+}
+
+.tools {
+  padding-inline-start: 1.25rem;
+}
