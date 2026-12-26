@@ -3,7 +3,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import styles from "./Navigation.module.css";
-import { LayoutDashboard, GitBranch, Settings, Home, Sun, Moon } from "lucide-react";
+import { Home, Terminal, Sun, Moon } from "lucide-react";
 import { useConfig } from "../context/ConfigContext";
 import LogoIcon from "./LogoIcon";
 
@@ -20,9 +20,7 @@ export default function Navigation() {
 
   const navItems = [
     { href: "/", label: "Home", icon: Home },
-    { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/tree", label: "Goal Tree", icon: GitBranch },
-    { href: "/settings", label: "Settings", icon: Settings },
+    { href: "/#local-setup", label: "MCP setup", icon: Terminal },
   ];
 
   const toggleTheme = () => {
@@ -42,7 +40,7 @@ export default function Navigation() {
         </Link>
 
         {/* Center Nav Links */}
-        <nav className={styles.linksSegment}>
+        <nav className={styles.linksSegment} aria-label="Primary">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
@@ -50,6 +48,8 @@ export default function Navigation() {
               <Link
                 key={item.href}
                 href={item.href}
+                aria-label={item.label}
+                aria-current={isActive ? "page" : undefined}
                 className={`${styles.navItem} ${isActive ? styles.navItemActive : ""}`}
               >
                 <Icon size={15} />

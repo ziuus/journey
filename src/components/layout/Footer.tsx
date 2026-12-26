@@ -3,7 +3,6 @@
 import React from 'react';
 import Link from 'next/link';
 import styles from './Footer.module.css';
-import { Terminal, Shield, Code, Layout } from 'lucide-react';
 import LogoIcon from '../LogoIcon';
 
 export default function Footer() {
@@ -19,19 +18,17 @@ export default function Footer() {
               <span className={styles.logoText}>Journey</span>
             </div>
             <p className={styles.description}>
-              A goal-tracking engine for AI engineering, systems, Web3, and career growth.
+              A local goal tracker for MCP clients.
             </p>
           </div>
 
           <div className={styles.linksGrid}>
             <div className={styles.linkColumn}>
               <Link href="/">Home</Link>
-              <Link href="/dashboard">Dashboard</Link>
-              <Link href="/tree">Goal Tree</Link>
+              <Link href="/#local-setup">MCP setup</Link>
             </div>
             <div className={styles.linkColumn}>
               <a href="https://github.com/ziuus/journey" target="_blank" rel="noopener noreferrer">GitHub</a>
-              <Link href="/settings">Settings</Link>
             </div>
           </div>
         </div>
