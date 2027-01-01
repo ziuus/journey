@@ -74,20 +74,17 @@
 
 ### 1. Installation
 
-Install Journey globally via npm:
+**Release status:** The published npm version `0.1.13` predates the launcher and persistence safeguards described here. Do not use that version to launch the portal or access private roadmap data. A newer release must be independently verified before using these installation templates. Until then, use a reviewed source checkout with disposable test data.
+
+Once a newer release containing the verified fixes is available, install or upgrade to that exact version (replace `<verified-version>` before running):
 
 ```bash
-npm install -g @ziuus/journey
+npm install -g '@ziuus/journey@<verified-version>'
 ```
-
-> **Upgrading**: To update an existing global installation:
-> ```bash
-> npm install -g @ziuus/journey@latest
-> ```
 
 ### 2. Launch Portal
 
-Start the background web service:
+With a verified installation, start the background web service:
 
 ```bash
 journey
@@ -110,16 +107,16 @@ After the server reports readiness, navigate to `http://127.0.0.1:6161`. The lau
 
 ## Agent Configuration Guide (MCP Setup)
 
-Journey supports any agent using the Model Context Protocol (MCP). Since different AI CLI tools and IDEs use different configuration formats, find your agent below for step-by-step setup instructions:
+Journey supports any agent using the Model Context Protocol (MCP). The following client examples assume a verified local installation of the corrected source or a verified newer release. Since different AI CLI tools and IDEs use different configuration formats, find your agent below for setup instructions:
 
 ### 1. Claude Code (CLI)
 Run the built-in MCP CLI command:
 ```bash
 claude mcp add journey journey-mcp
 ```
-Or with NPX (zero-install):
+Or, once a verified newer npm release is available (replace `<verified-version>` before running):
 ```bash
-claude mcp add journey npx -y @ziuus/journey journey-mcp
+claude mcp add --transport stdio journey -- npx -y '--package=@ziuus/journey@<verified-version>' journey-mcp
 ```
 
 ---
@@ -266,14 +263,14 @@ Add to `~/.continue/config.json`:
 ---
 
 ### 11. Zero-Install Alternative (NPX)
-If you prefer not to install globally, you can use `npx` in any MCP config:
+Once a verified newer npm release is available, `npx` can select the MCP executable without a global installation. Explicitly specify the package: otherwise npm selects the package's `journey` launcher rather than `journey-mcp`. Replace `<verified-version>` before using this configuration:
 
 ```json
 {
   "mcpServers": {
     "journey": {
       "command": "npx",
-      "args": ["-y", "@ziuus/journey", "journey-mcp"]
+      "args": ["-y", "--package=@ziuus/journey@<verified-version>", "journey-mcp"]
     }
   }
 }
