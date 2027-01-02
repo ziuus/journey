@@ -188,3 +188,80 @@ test('injected atomic rename failure preserves old roadmap and cleans staging; p
   assert.equal(fs.readFileSync(history,'utf8'),'[]');
   f.checkPackage();f.noTemps();
 });
+
+test('sparse imported goal IDs cannot collide; update after restart targets the new record', t => {
+  const f=fixture();t.after(f.cleanup);
+  const original=[
+    {id:'item_synthetic_3_report',title:'Imported original',status:'pending',goal:'Keep unchanged'},
+    {id:'item_synthetic_3_report_2',title:'Imported secondary',status:'pending'},
+  ];
+  const imported={...starter,layers:[{...starter.layers[0],items:original}]};
+  f.seed(imported);
+  const added=f.result(f.invoke([f.call(1,'add_goal',{...f.args('report'),goal:'New fictional record'})])[0]);
+  assert.equal(added.success,true);
+  assert(!original.some(item=>item.id===added.item.id), 'new ID must not reuse an imported ID');
+  assert.match(added.item.id,/^item_synthetic_3_report/);
+  const update=f.result(f.invoke([f.call(2,'update_item_status',{
+    type:'layer',layerId:'synthetic',itemId:added.item.id,status:'done',
+  })])[0]);
+  assert.equal(update.success,true);
+  const after=f.result(f.invoke([f.call(3,'get_roadmap')])[0]);
+  assert.deepEqual(after.layers[0].items.slice(0,2),original);
+  assert.deepEqual(after.layers[0].items[2],{...added.item,status:'done'});
+  assert.equal(new Set(after.layers[0].items.map(item=>item.id)).size,3);
+  assert.deepEqual(f.read('progress_history.json').map(entry=>[entry.action,entry.details.itemId]),[
+    ['add_goal',added.item.id],['update_status',added.item.id],
+  ]);
+  assert.deepEqual(after.unrelated,starter.unrelated);
+  f.checkPackage();f.noTemps();
+});
+
+test('duplicate legacy item and milestone IDs refuse ambiguous status changes and preserve records', t => {
+  const f=fixture();t.after(f.cleanup);
+  const duplicate=[{id:'same-item',title:'Existing one',status:'pending'},{id:'same-item',title:'Existing two',status:'pending'}];
+  const imported={...starter,
+    layers:[{...starter.layers[0],items:duplicate}],
+    milestones:[{id:'same-mile',title:'Milestone A',status:'pending'},{id:'same-mile',title:'Milestone B',status:'pending'}],
+  };
+  f.seed(imported);
+  const roadmap=path.join(f.user,'roadmap.json'),history=path.join(f.user,'progress_history.json');
+  const before=fs.readFileSync(roadmap,'utf8');
+  const historyBefore='[{"action":"synthetic prior record"}]\n';
+  fs.writeFileSync(history,historyBefore);
+  const responses=f.invoke([
+    f.call(1,'update_item_status',{type:'layer',layerId:'synthetic',itemId:'same-item',status:'done'}),
+    f.call(2,'update_item_status',{type:'milestone',itemId:'same-mile',status:'done'}),
+    f.call(3,'get_roadmap'),
+  ]);
+  assert(responses[0].error?.message.match(/ambiguous/i));
+  assert(responses[1].error?.message.match(/ambiguous/i));
+  assert.deepEqual(f.result(responses[2]),imported);
+  assert.equal(fs.readFileSync(roadmap,'utf8'),before);
+  assert.equal(fs.readFileSync(history,'utf8'),historyBefore);
+  f.checkPackage();f.noTemps();
+});
+
+test('duplicate layer IDs cannot receive a new or updated item; distinct layers keep scoped IDs', t => {
+  const f=fixture();t.after(f.cleanup);
+  const item={id:'shared',title:'Fictional goal',status:'pending'};
+  const layers=[{...starter.layers[0],items:[item]},{id:'synthetic',title:'Second imported layer',items:[item]}];
+  f.seed({...starter,layers});
+  const file=path.join(f.user,'roadmap.json');
+  const before=fs.readFileSync(file,'utf8');
+  const responses=f.invoke([
+    f.call(1,'add_goal',f.args('ambiguous layer')),
+    f.call(2,'update_item_status',{type:'layer',layerId:'synthetic',itemId:'shared',status:'done'}),
+  ]);
+  assert(responses.every(response=>response.error?.message.match(/ambiguous/i)));
+  assert.equal(fs.readFileSync(file,'utf8'),before);
+  assert(!fs.existsSync(path.join(f.user,'progress_history.json')));
+  // The existing API scopes item updates to one unique layer ID.
+  f.seed({...starter,layers:[layers[0],{...layers[1],id:'second'}]});
+  const update=f.result(f.invoke([f.call(3,'update_item_status',{type:'layer',layerId:'second',itemId:'shared',status:'done'})])[0]);
+  assert.equal(update.success,true);
+  assert.equal(f.read('roadmap.json').layers[0].items[0].status,'pending');
+  assert.equal(f.read('roadmap.json').layers[1].items[0].status,'done');
+  const normal=f.result(f.invoke([f.call(4,'add_goal',f.args('normal title'))])[0]);
+  assert.equal(normal.item.id,'item_synthetic_2_normal_title');
+  f.checkPackage();f.noTemps();
+});
