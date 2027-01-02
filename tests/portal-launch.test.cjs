@@ -8,7 +8,11 @@ const { spawn } = require('node:child_process');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'journey-launch-test-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const f = {};
+  t.after(async () => {
+    if (f.cleanup) await f.cleanup();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
   const home = path.join(root, 'home');
   const pkg = path.join(root, 'pkg');
   const userData = path.join(root, 'selected data');
@@ -19,7 +23,7 @@ function fixture(t) {
   fs.mkdirSync(path.join(pkg, 'data'));
   fs.writeFileSync(path.join(pkg, 'data', 'roadmap.json'), '{"synthetic":"starter"}');
   fs.mkdirSync(path.join(pkg, 'node_modules', 'next', 'dist', 'bin'), { recursive: true });
-  for (const name of ['journey-cli.js', 'start-roadmap.js', 'portal-launch.js']) {
+  for (const name of ['journey-cli.js', 'start-roadmap.js', 'portal-launch.js', 'portal-control.js', 'portal-supervisor.js']) {
     fs.copyFileSync(path.join(__dirname, '..', 'scripts', name), path.join(pkg, 'scripts', name));
   }
   fs.writeFileSync(path.join(pkg, 'node_modules', 'next', 'dist', 'bin', 'next'), `
@@ -27,9 +31,13 @@ function fixture(t) {
       args: process.argv.slice(2), selected: process.env.JOURNEY_DATA_PATH,
       telemetry: process.env.NEXT_TELEMETRY_DISABLED
     }));
+    if (process.env.KEEP_ALIVE === '1') {
+      setTimeout(() => process.exit(0), 15000);
+      process.on('SIGTERM', () => setTimeout(() => process.exit(0), 100));
+    }
   `);
   const env = { HOME: home, USERPROFILE: home, PATH: process.env.PATH, SYNTHETIC_CAPTURE: capture, JOURNEY_DATA_PATH: userData };
-  return { root, home, pkg, userData, capture, env };
+  return Object.assign(f, { root, home, pkg, userData, capture, env });
 }
 
 function launch(f, script, args = [], extra = {}) {
@@ -135,4 +143,85 @@ test('npm start/dev default commands include explicit loopback', () => {
   const { scripts } = require('../package.json');
   assert.equal(scripts.dev, 'next dev -H 127.0.0.1');
   assert.equal(scripts.start, 'next start -H 127.0.0.1');
+});
+
+test('legacy PID referencing an owned harmless child is never signaled or deleted', async t => {
+  const f = fixture(t);
+  const victim = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 15000)'], { stdio: 'ignore' });
+  t.after(() => victim.kill());
+  const home = path.join(f.home, '.journey');
+  fs.mkdirSync(home);
+  const pid = path.join(home, 'journey.pid');
+  for (const value of [String(victim.pid), '-' + victim.pid, '0', '1', 'invalid']) {
+    fs.writeFileSync(pid, value);
+    for (const command of ['status', 'stop', 'restart', 'start']) {
+      const result = await launch(f, 'journey-cli.js', [command]);
+      assert.notEqual(result.code, 0);
+      assert.match(result.output, /No process was signaled/);
+      assert.equal(fs.readFileSync(pid, 'utf8'), value);
+      assert.equal(victim.exitCode, null);
+      assert.equal(victim.signalCode, null);
+    }
+  }
+  assert.equal(fs.existsSync(f.capture), false);
+});
+
+test('owned detached supervisor authenticates status and stops actual synthetic child', async t => {
+  const f = fixture(t);
+  const listener = net.createServer();
+  await new Promise((resolve, reject) => listener.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const port = String(listener.address().port);
+  await new Promise(resolve => listener.close(resolve));
+  const first = await launch(f, 'journey-cli.js', ['start'], { PORT: port, KEEP_ALIVE: '1' });
+  assert.equal(first.code, 0, first.output);
+  f.cleanup = async () => { await launch(f, 'journey-cli.js', ['stop']); };
+  assert.deepEqual(await capture(f), { args: ['start', '-H', '127.0.0.1', '-p', port], selected: f.userData, telemetry: '1' });
+  const controlPath = path.join(f.home, '.journey', 'portal-control.json');
+  const state = JSON.parse(fs.readFileSync(controlPath, 'utf8'));
+  if (process.platform !== 'win32') assert.equal(fs.statSync(controlPath).mode & 0o077, 0);
+  assert.equal(fs.existsSync(path.join(f.home, '.journey', 'journey.pid')), false);
+  // Malformed stop requests without the capability cannot stop the child.
+  await new Promise((resolve, reject) => {
+    const s = net.createConnection({ host: '127.0.0.1', port: state.port });
+    s.on('error', reject);
+    s.on('connect', () => s.write(JSON.stringify({ command: 'stop', nonce: 'a'.repeat(32), proof: 'b'.repeat(64) }) + '\n'));
+    s.on('close', resolve);
+    s.setTimeout(2000, () => { s.destroy(); reject(new Error('unauthenticated response timed out')); });
+  });
+  const status = await launch(f, 'journey-cli.js', ['status']);
+  assert.equal(status.code, 0, status.output);
+  assert.match(status.output, /supervisor is running/);
+  const duplicate = await launch(f, 'journey-cli.js', ['start'], { PORT: port, KEEP_ALIVE: '1' });
+  assert.equal(duplicate.code, 0);
+  assert.match(duplicate.output, /already running/);
+  const stop = await launch(f, 'journey-cli.js', ['stop']);
+  assert.equal(stop.code, 0, stop.output);
+  assert.match(stop.output, /Journey stopped/);
+  assert.equal(fs.existsSync(controlPath), false);
+  assert.match((await launch(f, 'journey-cli.js', ['status'])).output, /not running/);
+  noWrites(f);
+});
+
+test('stale and malformed control files fail closed and are preserved', async t => {
+  const f = fixture(t);
+  const home = path.join(f.home, '.journey');
+  fs.mkdirSync(home);
+  const controlPath = path.join(home, 'portal-control.json');
+  const listener = net.createServer(s => {
+    s.on('data', bytes => {
+      const command = JSON.parse(bytes.toString()).command;
+      s.end(JSON.stringify({ result: command === 'stop' ? 'stopped' : 'running', proof: 'b'.repeat(64) }) + '\n');
+    });
+  });
+  await new Promise((resolve, reject) => listener.once('error', reject).listen(0, '127.0.0.1', resolve));
+  t.after(() => listener.close());
+  for (const contents of ['corrupt', JSON.stringify({ version: 1, port: listener.address().port, token: 'a'.repeat(64) })]) {
+    fs.writeFileSync(controlPath, contents, { mode: 0o600 });
+    for (const command of ['status', 'stop', 'start', 'restart']) {
+      const result = await launch(f, 'journey-cli.js', [command]);
+      assert.notEqual(result.code, 0, result.output);
+      assert.equal(fs.readFileSync(controlPath, 'utf8'), contents);
+    }
+  }
+  assert.equal(fs.existsSync(f.capture), false);
 });

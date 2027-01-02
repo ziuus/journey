@@ -6,10 +6,12 @@ const fs = require('fs');
 const os = require('os');
 const net = require('net');
 const { HOST, parsePort, nextArgs, portalEnv } = require('./portal-launch.js');
+const { readControl, exchange } = require('./portal-control.js');
 
 const projectRoot = path.join(__dirname, '..');
 const JOURNEY_HOME = path.join(os.homedir(), '.journey');
-const PID_FILE = path.join(JOURNEY_HOME, 'journey.pid');
+const LEGACY_PID_FILE = path.join(JOURNEY_HOME, 'journey.pid');
+const CONTROL_FILE = path.join(JOURNEY_HOME, 'portal-control.json');
 const LOG_FILE = path.join(JOURNEY_HOME, 'out.log');
 
 const help = `Usage: journey [command]
@@ -39,56 +41,14 @@ async function isPortAvailable(port) {
   });
 }
 
-function getPid() {
-  if (fs.existsSync(PID_FILE)) {
-    try {
-      return parseInt(fs.readFileSync(PID_FILE, 'utf-8'), 10);
-    } catch (err) {
-      return null;
-    }
-  }
-  return null;
-}
-
-function isProcessRunning(pid) {
-  if (!pid) return false;
+async function control(command) {
+  if (fs.existsSync(LEGACY_PID_FILE)) throw new Error('Legacy PID file exists. Verify and stop the old Journey manually before removing its PID file. No process was signaled.');
+  const state = readControl(CONTROL_FILE);
+  if (!state) return null;
   try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return false;
-  }
-}
-
-function stopJourney() {
-  const pid = getPid();
-  if (isProcessRunning(pid)) {
-    console.log(`Stopping Journey (PID: ${pid})...`);
-    try {
-      // Try to kill the whole process group
-      process.kill(-pid, 'SIGTERM');
-    } catch (e) {
-      try { process.kill(pid, 'SIGTERM'); } catch (err) {}
-    }
-    
-    // Give it a moment to stop
-    let attempts = 0;
-    while (isProcessRunning(pid) && attempts < 10) {
-        attempts++;
-        // Sync wait
-        execSync('sleep 0.2');
-    }
-    
-    if (isProcessRunning(pid)) {
-        try { process.kill(pid, 'SIGKILL'); } catch (err) {}
-    }
-
-    if (fs.existsSync(PID_FILE)) fs.unlinkSync(PID_FILE);
-    console.log(`\x1b[32mJourney stopped.\x1b[0m`);
-    return true;
-  } else {
-    console.log(`Journey is not running.`);
-    return false;
+    return await exchange(state, command);
+  } catch (err) {
+    throw new Error(err.message + ' No unverified process was signaled. Verify and stop any old portal manually before removing its stale control file.');
   }
 }
 
@@ -104,29 +64,20 @@ async function run() {
     process.exit(0);
   }
 
-  if (cmd === 'status') {
-    const pid = getPid();
-    if (isProcessRunning(pid)) {
-      console.log(`\x1b[32mJourney is running (PID: ${pid})\x1b[0m`);
-      // Try to get port from pid or log if needed, but for now just status
-    } else {
-      console.log(`\x1b[31mJourney is not running.\x1b[0m`);
-    }
-    process.exit(0);
-  }
-
-  if (cmd === 'stop') {
-    stopJourney();
-    process.exit(0);
+  if (cmd === 'status' || cmd === 'stop') {
+    const result = await control(cmd);
+    console.log(result === 'running' ? 'Journey supervisor is running. Check logs for portal readiness.' :
+      result === 'stopped' ? 'Journey stopped.' : 'Journey is not running.');
+    return;
   }
 
   if (cmd === 'restart') {
-    stopJourney();
-    // Continue to start...
+    parsePort(process.env.PORT ?? '6161');
+    await control('stop');
   } else if (cmd === 'logs') {
     if (fs.existsSync(LOG_FILE)) {
         console.log(`Showing last 50 lines of ${LOG_FILE}:`);
-        console.log(execSync(`tail -n 50 ${LOG_FILE}`).toString());
+        console.log(fs.readFileSync(LOG_FILE, 'utf8').split('\n').slice(-50).join('\n'));
     } else {
         console.log("No log file found.");
     }
@@ -148,12 +99,11 @@ async function run() {
     return;
   }
 
-  // Handle 'start' or 'restart'
-  const existingPid = getPid();
-  if (cmd !== 'restart' && isProcessRunning(existingPid)) {
-    console.log(`\x1b[33mJourney is already running (PID: ${existingPid})\x1b[0m`);
-    console.log(`Use 'journey stop' to stop it or 'journey restart' to restart.`);
-    process.exit(0);
+  // Only an authenticated controller can confirm a running instance.
+  if (cmd !== 'start' && cmd !== 'restart') throw new Error('Unknown Journey command.');
+  if (await control('status')) {
+    console.log('Journey supervisor is already running. Use journey stop or restart.');
+    return;
   }
 
   let port = parsePort(process.env.PORT ?? '6161');
@@ -168,7 +118,7 @@ async function run() {
     if (port > 65535) throw new Error('No available loopback port.');
   }
 
-  const args = nextArgs('start', port);
+  nextArgs('start', port);
   console.log(`\x1b[36mJourney Portal\x1b[0m`);
   
   if (!fs.existsSync(path.join(projectRoot, '.next'))) {
@@ -182,28 +132,31 @@ async function run() {
 
   console.log(`Starting Journey on http://${HOST}:${port} in background...`);
 
-  const out = fs.openSync(LOG_FILE, 'a');
-  const err = fs.openSync(LOG_FILE, 'a');
-
-  const child = spawn(process.execPath, args, {
-    cwd: projectRoot,
-    detached: true,
-    stdio: ['ignore', out, err],
-    env: portalEnv()
-  });
-
-  child.once('error', err => {
-    console.error('Failed to launch Journey:', err.message);
-    process.exitCode = 1;
-  });
-  child.once('spawn', () => {
-    child.unref();
-    fs.writeFileSync(PID_FILE, child.pid.toString());
-    console.log(`Journey launch requested (PID: ${child.pid}). Check logs for readiness.`);
-    console.log(`Open http://${HOST}:${port} after startup. Logs: ${LOG_FILE}`);
+  const out = fs.openSync(LOG_FILE, 'a', 0o600);
+  const child = spawn(process.execPath, [path.join(__dirname, 'portal-supervisor.js'), String(port)], {
+    cwd: projectRoot, detached: true, stdio: ['ignore', out, out, 'ipc'], env: portalEnv()
   });
   fs.closeSync(out);
-  fs.closeSync(err);
+  await new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (err) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (child.connected) child.disconnect();
+      child.unref();
+      if (err) reject(err); else resolve();
+    };
+    const timer = setTimeout(() => finish(new Error('Supervisor startup not confirmed; check logs and control status.')), 8000);
+    child.once('error', () => finish(new Error('Failed to launch supervisor.')));
+    child.once('exit', () => finish(new Error('Supervisor exited before confirmation.')));
+    child.once('message', msg => {
+      if (!msg.started) return finish(new Error('Supervisor could not start; check for an existing or stale control file.'));
+      console.log(`Journey launch requested (PID: ${msg.pid}). Check logs for readiness.`);
+      console.log(`Open http://${HOST}:${port} after startup. Logs: ${LOG_FILE}`);
+      finish();
+    });
+  });
 }
 
 run().catch(err => {
