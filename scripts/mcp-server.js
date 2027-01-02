@@ -153,6 +153,23 @@ async function persistChange(data, action, details) {
   }
 }
 
+// Imported roadmaps can have sparse or duplicate IDs. Never silently choose
+// one of several matching records when a user requests a mutation.
+function findUniqueById(records, id, kind) {
+  const matches = records.filter(record => record.id === id);
+  if (matches.length > 1) throw new Error(`Ambiguous ${kind} ID: ${id}`);
+  return matches[0];
+}
+
+function newGoalId(layer, title) {
+  const base = `item_${layer.id}_${layer.items.length + 1}_${title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+  const usedIds = new Set(layer.items.map(item => item.id));
+  let id = base;
+  let suffix = 2;
+  while (usedIds.has(id)) id = `${base}_${suffix++}`;
+  return id;
+}
+
 const tools = {
   get_roadmap: async () => {
     return await readRoadmap();
@@ -166,16 +183,16 @@ const tools = {
     let itemTitle = '';
 
     if (type === 'milestone') {
-      const milestone = data.milestones.find((m) => m.id === itemId);
+      const milestone = findUniqueById(data.milestones, itemId, 'milestone');
       if (milestone) {
         milestone.status = status;
         itemTitle = milestone.title;
         found = true;
       }
     } else if (type === 'layer' && layerId) {
-      const layer = data.layers.find((l) => l.id === layerId);
+      const layer = findUniqueById(data.layers, layerId, 'layer');
       if (layer) {
-        const item = layer.items.find((i) => i.id === itemId);
+        const item = findUniqueById(layer.items, itemId, 'item');
         if (item) {
           item.status = status;
           itemTitle = item.title;
@@ -195,14 +212,14 @@ const tools = {
     if (typeof layerId !== 'string' || typeof title !== 'string' || !title.trim() ||
         (goal !== undefined && typeof goal !== 'string')) throw new Error('Invalid goal arguments');
     const data = await readRoadmap();
-    const layer = data.layers.find((l) => l.id === layerId);
+    const layer = findUniqueById(data.layers, layerId, 'layer');
 
     if (!layer) {
       return { error: `Layer ${layerId} not found` };
     }
 
     const newItem = {
-      id: `item_${layer.id}_${layer.items.length + 1}_${title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`,
+      id: newGoalId(layer, title),
       title: title.trim(),
       status: 'pending',
       goal: goal || undefined,
